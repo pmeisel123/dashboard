@@ -23,9 +23,7 @@ interface updateGridFilterModelProps {
 }
 
 export type updateGridModelProps =
-	| updateGridColumnVisibilityModelProps
-	| updateGridSortModelProps
-	| updateGridFilterModelProps;
+	updateGridColumnVisibilityModelProps | updateGridSortModelProps | updateGridFilterModelProps;
 
 export const defaultTableSettings: tableSetingsProps = {
 	GridColumnVisibilityModel: {},

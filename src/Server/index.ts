@@ -1,10 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ConfigServer } from "./config";
 import { GetGeminiData } from "./gemini";
+import { GetStockData } from "./stock";
 import { VacationServer } from "./vacation";
 export { loadConfig } from "./config";
 
 export const ServerMap = (req: IncomingMessage, requestBody: string | null) => {
+	console.log("here");
 	if (req.url === "/server/vacation") {
 		return VacationServer(req, requestBody);
 	}
@@ -13,6 +15,10 @@ export const ServerMap = (req: IncomingMessage, requestBody: string | null) => {
 	}
 	if (req.url?.match("^/server/gemini/")) {
 		return GetGeminiData(req, requestBody);
+	}
+	if (req.url?.match("^/server/stock/")) {
+		console.log("Fetching stocks...");
+		return GetStockData(req, requestBody);
 	}
 	return false;
 };

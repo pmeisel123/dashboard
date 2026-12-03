@@ -13,13 +13,16 @@ export interface CompanyInfo {
 	symbol: string;
 	name: string;
 	sector: string;
+	expiresAt: number;
 	bars?: StockBar[];
 }
 
 interface StockDataCached {
-	data: CompanyInfo[];
+	data: { [symbol: string]: CompanyInfo };
 	expiresAt: number;
 }
+
+const globalCache: { [symbol: string]: CompanyInfo } = {};
 
 type StockType = "fortune500" | "fortune100";
 
@@ -36,6 +39,7 @@ function getNextMidnightTimestamp(): number {
 }
 
 export const GetStockData = async (req: IncomingMessage, _requestBody: string | null) => {
+	const midnightTimestamp = getNextMidnightTimestamp();
 	console.log("Received API request", req.url);
 	if (req.url === "/server/stock/fortune500/" || req.url === "/server/stock/fortune100/") {
 		const type: StockType = req.url === "/server/stock/fortune500/" ? "fortune500" : "fortune100";
@@ -49,7 +53,7 @@ export const GetStockData = async (req: IncomingMessage, _requestBody: string | 
 			const data = await FetchFortuneStocks(type);
 			stockDataCache[type] = {
 				data,
-				expiresAt: getNextMidnightTimestamp(),
+				expiresAt: midnightTimestamp,
 			};
 			return JSON.stringify(data);
 		} catch (err) {
@@ -61,8 +65,13 @@ export const GetStockData = async (req: IncomingMessage, _requestBody: string | 
 	return JSON.stringify({ error: "Invalid endpoint" });
 };
 
-export async function FetchFortuneStocks(type: StockType, signal?: AbortSignal): Promise<CompanyInfo[]> {
+export async function FetchFortuneStocks(
+	type: StockType,
+	signal?: AbortSignal,
+): Promise<{ [symbol: string]: CompanyInfo }> {
+	const expiresAt = getNextMidnightTimestamp();
 	const url = type === "fortune500" ? SP500_CSV_URL : SP100_CSV_URL;
+
 	const csvRes = await fetch(url, { signal });
 	if (!csvRes.ok) {
 		throw new Error(`Failed to load constituent tickers: ${csvRes.status}`);
@@ -70,26 +79,35 @@ export async function FetchFortuneStocks(type: StockType, signal?: AbortSignal):
 	const csvText = await csvRes.text();
 
 	const lines = csvText.trim().split(/\r?\n/);
-	if (lines.length < 2) return [];
+	if (lines.length < 2) return {};
 
-	// Detect column positions dynamically so different CSV schemas parse reliably
+	// Detect column positions dynamically across both CSV schemas
 	const headers = lines[0].split(",").map((h) => h.replace(/^"|"$/g, "").trim().toLowerCase());
 
 	const symbolIdx = headers.findIndex((h) => h === "symbol" || h === "ticker");
-	const nameIdx = headers.findIndex((h) => h === "security" || h === "name");
+	const nameIdx = headers.findIndex((h) => h === "security" || h === "name" || h === "company_name");
 	const sectorIdx = headers.findIndex((h) => h.includes("sector"));
 
-	return lines
-		.slice(1)
-		.map((row) => {
-			const cols = row.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/);
-			const clean = (idx: number) => (idx >= 0 ? cols[idx]?.replace(/^"|"$/g, "").trim() || "" : "");
+	const data: { [symbol: string]: CompanyInfo } = {};
 
-			return {
-				symbol: clean(symbolIdx >= 0 ? symbolIdx : 0),
-				name: clean(nameIdx >= 0 ? nameIdx : 1),
-				sector: clean(sectorIdx),
-			};
-		})
-		.filter((c) => c.symbol);
+	lines.slice(1).forEach((line) => {
+		// Split on commas outside double quotes so "Block, Inc." stays intact
+		const cols = line.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/).map((c) => c.replace(/^"|"$/g, "").trim());
+
+		if (symbolIdx >= 0 && nameIdx >= 0 && sectorIdx >= 0) {
+			const symbol = cols[symbolIdx];
+			const name = cols[nameIdx];
+			const sector = cols[sectorIdx];
+			let bars: StockBar[] | undefined = undefined;
+			if (globalCache[symbol] && globalCache[symbol].bars && Date.now() < globalCache[symbol].expiresAt) {
+				bars = globalCache[symbol].bars;
+			}
+			if (symbol && name && sector) {
+				data[symbol] = { symbol, name, sector, expiresAt, bars };
+				globalCache[symbol] = data[symbol];
+			}
+		}
+	});
+
+	return data;
 }

@@ -6,7 +6,6 @@ import { VacationServer } from "./vacation";
 export { loadConfig } from "./config";
 
 export const ServerMap = (req: IncomingMessage, requestBody: string | null) => {
-	console.log("here");
 	if (req.url === "/server/vacation") {
 		return VacationServer(req, requestBody);
 	}
